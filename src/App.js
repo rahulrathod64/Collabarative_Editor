@@ -99,6 +99,31 @@ const saveDraft = async (draftCode) => {
     console.error("❌ Auto-save failed:", error);
   }
 };
+const saveHistory = async (finalCode) => {
+  try {
+    const response = await fetch(
+      "https://nzbmcbb46m.execute-api.ap-south-1.amazonaws.com/prod/history",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${auth.user?.id_token}`,
+        },
+        body: JSON.stringify({
+          codeId: "shared-session-1",
+          userId: auth.user?.profile?.email || "rahul",
+          language: language,              // ✅ SEND LANGUAGE
+          codeContent: finalCode,
+        }),
+      }
+    );
+
+    const data = await response.json();
+    console.log("📜 History saved:", data);
+  } catch (err) {
+    console.error("❌ Failed to save history:", err);
+  }
+};
 
   // 3️⃣ Run Code
   const runCode = () => {
@@ -112,6 +137,7 @@ const saveDraft = async (draftCode) => {
         })
       );
     }
+    saveHistory(code);
   };
 // Donload file format
 const downloadCode = () => {
