@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "react-oidc-context";
 import Editor from "@monaco-editor/react";
+import AIAssistant from "./components/AIAssistant";
+import AIChatbot from "./components/AIChatbot";
 
 const WEBSOCKET_URL = "wss://8gaxyzf6df.execute-api.ap-south-1.amazonaws.com/production";
 
@@ -13,7 +15,7 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [error, setError] = useState(null);
 
-  // 1️⃣ Connect to WebSocket after login
+  // Connect to WebSocket after login
   useEffect(() => {
     if (auth.isAuthenticated) {
       const ws = new WebSocket(WEBSOCKET_URL);
@@ -24,11 +26,8 @@ function App() {
 
       ws.onmessage = (event) => {
         const data = JSON.parse(event.data);
-        //console.log("📩 Received:", data);
-
         if (data.codeContent) setCode(data.codeContent);
         if (data.output) setOutput(data.output);
-
         setMessages((prev) => [...prev, data]);
       };
 
@@ -43,89 +42,82 @@ function App() {
     }
   }, [auth.isAuthenticated]);
 
-  // 2️⃣ Send code updates
+  // Send code updates
   let autoSaveTimer = null;
 
-const handleEditorChange = (value) => {
-  setCode(value);
+  const handleEditorChange = (value) => {
+    setCode(value);
 
-  // Clear previous timer
-  if (autoSaveTimer) {
-    clearTimeout(autoSaveTimer);
-  }
+    if (autoSaveTimer) clearTimeout(autoSaveTimer);
 
-  // Auto-save after 1.5 seconds of no typing
-  autoSaveTimer = setTimeout(() => {
-    saveDraft(value);
-  }, 1500);
+    autoSaveTimer = setTimeout(() => {
+      saveDraft(value);
+    }, 1500);
 
-  // Still send real-time updates over WebSocket
-  if (socket && socket.readyState === WebSocket.OPEN) {
-    socket.send(
-      JSON.stringify({
-        action: "sendMessage",
-        codeId: "shared-session-1",
-        codeContent: value,
-        language: language,
-      })
-    );
-  }
-};
-const saveDraft = async (draftCode) => {
-  console.log("🟡 Auto-save triggered with code:", draftCode);
-  console.log("🔑 Access Token:", auth.user?.access_token);
-  try {
-    const response = await fetch(
-      "https://nzbmcbb46m.execute-api.ap-south-1.amazonaws.com/prod/draft",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${auth.user?.id_token}`, // Cognito token
-        },
-        body: JSON.stringify({
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(
+        JSON.stringify({
+          action: "sendMessage",
           codeId: "shared-session-1",
-          userId: auth.user?.profile?.email || "rahul",
+          codeContent: value,
           language: language,
-          codeContent: draftCode,
-        }),
-      }
-    );
+        })
+      );
+    }
+  };
 
-    const data = await response.json();
-    console.log("💾 Auto-saved draft:", data);
+  const saveDraft = async (draftCode) => {
+    try {
+      const response = await fetch(
+        "https://nzbmcbb46m.execute-api.ap-south-1.amazonaws.com/prod/draft",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${auth.user?.id_token}`,
+          },
+          body: JSON.stringify({
+            codeId: "shared-session-1",
+            userId: auth.user?.profile?.email || "rahul",
+            language: language,
+            codeContent: draftCode,
+          }),
+        }
+      );
 
-  } catch (error) {
-    console.error("❌ Auto-save failed:", error);
-  }
-};
-const saveHistory = async (finalCode) => {
-  try {
-    const response = await fetch(
-      "https://nzbmcbb46m.execute-api.ap-south-1.amazonaws.com/prod/history",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${auth.user?.id_token}`,
-        },
-        body: JSON.stringify({
-          codeId: "shared-session-1",
-          userId: auth.user?.profile?.email || "rahul",
-          language: language,              // ✅ SEND LANGUAGE
-          codeContent: finalCode,
-        }),
-      }
-    );
+      const data = await response.json();
+      console.log("💾 Auto-saved draft:", data);
+    } catch (error) {
+      console.error("❌ Auto-save failed:", error);
+    }
+  };
 
-    const data = await response.json();
-    console.log("📜 History saved:", data);
-  } catch (err) {
-    console.error("❌ Failed to save history:", err);
-  }
-};
+  const saveHistory = async (finalCode) => {
+    try {
+      const response = await fetch(
+        "https://nzbmcbb46m.execute-api.ap-south-1.amazonaws.com/prod/history",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${auth.user?.id_token}`,
+          },
+          body: JSON.stringify({
+            codeId: "shared-session-1",
+            userId: auth.user?.profile?.email || "rahul",
+            language: language,
+            codeContent: finalCode,
+          }),
+        }
+      );
 
-  // 3️⃣ Run Code
+      const data = await response.json();
+      console.log("📜 History saved:", data);
+    } catch (err) {
+      console.error("❌ Failed to save history:", err);
+    }
+  };
+
   const runCode = () => {
     if (socket && socket.readyState === WebSocket.OPEN) {
       socket.send(
@@ -139,55 +131,36 @@ const saveHistory = async (finalCode) => {
     }
     saveHistory(code);
   };
-// Donload file format
-const downloadCode = () => {
-  let extension = "txt";
 
-  switch (language) {
-    case "javascript":
-      extension = "js";
-      break;
-    case "python":
-      extension = "py";
-      break;
-    case "cpp":
-      extension = "cpp";
-      break;
-    case "java":
-      extension = "java";
-      break;
-    case "c":
-      extension = "c";
-      break;
-    default:
-      extension = "txt";
-  }
+  const downloadCode = () => {
+    const extensions = {
+      javascript: "js",
+      python: "py",
+      cpp: "cpp",
+      java: "java",
+      c: "c",
+    };
 
-  const fileName = `code.${extension}`;
-  const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
+    const extension = extensions[language] || "txt";
+    const fileName = `code.${extension}`;
+    const blob = new Blob([code], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
 
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = fileName;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
 
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-};
-
-  /* ==========================
-     UI STATES
-  ========================== */
-
+  /* UI STATES */
   if (auth.isLoading) {
     return (
       <div style={styles.center}>
-        <div style={styles.card}>
-          <h1 style={styles.title}>Collaborative Code Editor</h1>
-          <p style={styles.subtitle}>Loading application… 🚀</p>
-        </div>
+        <div style={styles.loadingSpinner}></div>
+        <p style={styles.loadingText}>Loading application... 🚀</p>
       </div>
     );
   }
@@ -195,147 +168,196 @@ const downloadCode = () => {
   if (auth.error) {
     return (
       <div style={styles.center}>
-        <div style={styles.card}>
-          <h2>Error</h2>
-          <p>{auth.error.message}</p>
+        <div style={styles.errorCard}>
+          <h2 style={styles.errorTitle}>❌ Authentication Error</h2>
+          <p style={styles.errorText}>{auth.error.message}</p>
         </div>
       </div>
     );
   }
 
-  // 🔐 NOT LOGGED IN → SHOW LANDING PAGE
+  // NOT LOGGED IN - LANDING PAGE
   if (!auth.isAuthenticated) {
     return (
-      <div style={styles.center}>
-        <div style={styles.card}>
-          <h1 style={styles.title}>Real-time Collaborative Code Editor</h1>
-          <p style={styles.subtitle}>
-            Collaborate, write, and run code in real time using AWS.
+      <div style={styles.landingPage}>
+        <div style={styles.landingCard}>
+          <h1 style={styles.landingTitle}>
+            Real-time Collaborative Code Editor
+          </h1>
+          <p style={styles.landingSubtitle}>
+            Collaborate, write, and run code in real time with AI assistance
           </p>
 
           <div style={styles.features}>
-            <div style={styles.feature}>⚡ Real-time Collaboration</div>
-            <div style={styles.feature}>🔐 Secure Cognito Login</div>
-            <div style={styles.feature}>💻 Multi-language Support</div>
-            <div style={styles.feature}>☁️ Cloud Execution</div>
+            <div style={styles.feature}>
+              <span style={styles.featureIcon}>⚡</span>
+              <span>Real-time Collaboration</span>
+            </div>
+            <div style={styles.feature}>
+              <span style={styles.featureIcon}>🔐</span>
+              <span>Secure Login</span>
+            </div>
+            <div style={styles.feature}>
+              <span style={styles.featureIcon}>🤖</span>
+              <span>AI-Powered Assistant</span>
+            </div>
+            <div style={styles.feature}>
+              <span style={styles.featureIcon}>💻</span>
+              <span>Multi-language Support</span>
+            </div>
           </div>
 
-          <button style={styles.button} onClick={() => auth.signinRedirect()}>
-            🔐 Login with Cognito
+          <button style={styles.loginButton} onClick={() => auth.signinRedirect()}>
+            🔓 Login with Cognito
           </button>
         </div>
       </div>
     );
   }
-console.log("ACCESS TOKEN:", auth.user?.id_token);
-   // ✅ LOGGED IN → SHOW EDITOR + PROFILE
+
+  // LOGGED IN - MAIN EDITOR
   return (
-    <div
-      style={{
-        padding: "2rem",
-        background: "#0f172a",
-        minHeight: "100vh",
-        color: "white",
-        fontFamily: "Inter, sans-serif",
-      }}
-    >
+    <div style={styles.mainContainer}>
+      {/* Header */}
       <div style={styles.header}>
-        <h2>👋 Welcome, {auth.user?.profile?.email}</h2>
-        <button style={styles.logout} onClick={() => auth.signoutRedirect()}>
+        <div style={styles.headerLeft}>
+          <h2 style={styles.welcomeText}>👋 {auth.user?.profile?.email}</h2>
+        </div>
+        <button style={styles.logoutButton} onClick={() => auth.signoutRedirect()}>
           Logout
         </button>
       </div>
-      
-      {/* 👤 USER PROFILE */}
-      <div style={styles.profileCard}>
-        <h3>👤 User Profile</h3>
-        <p><strong>Email:</strong> {auth.user?.profile?.email}</p>
-        <p><strong>User ID:</strong> {auth.user?.profile?.sub}</p>
 
-        {auth.user?.profile?.phone_number && (
-          <p><strong>Phone:</strong> {auth.user.profile.phone_number}</p>
-        )}
+      {/* Main Content Grid */}
+      <div style={styles.contentGrid}>
+        {/* Left Panel - Code Editor */}
+        <div style={styles.leftPanel}>
+          <div style={styles.editorCard}>
+            <div style={styles.editorHeader}>
+              <h3 style={styles.sectionTitle}>💻 Code Editor</h3>
+              <div style={styles.controls}>
+                <select
+                  value={language}
+                  onChange={(e) => setLanguage(e.target.value)}
+                  style={styles.languageSelect}
+                >
+                  <option value="javascript">JavaScript</option>
+                  <option value="python">Python</option>
+                  <option value="cpp">C++</option>
+                  <option value="java">Java</option>
+                  <option value="c">C</option>
+                </select>
+                <button onClick={runCode} style={styles.runButton}>
+                  ▶ Run
+                </button>
+                <button onClick={downloadCode} style={styles.downloadButton}>
+                  ⬇ Download
+                </button>
+              </div>
+            </div>
 
-        <p>
-          <strong>Email Verified:</strong>{" "}
-          {auth.user?.profile?.email_verified ? "✅ Yes" : "❌ No"}
-        </p>
+            <div style={styles.editorWrapper}>
+              <Editor
+                height="calc(100vh - 280px)"
+                language={language}
+                value={code}
+                theme="vs-dark"
+                onChange={handleEditorChange}
+                options={{
+                  minimap: { enabled: false },
+                  fontSize: 14,
+                  wordWrap: "on",
+                  automaticLayout: true,
+                  scrollBeyondLastLine: false,
+                  lineNumbers: "on",
+                  renderLineHighlight: "all",
+                }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right Panel - AI Assistant, Output, Chat */}
+        <div style={styles.rightPanel}>
+          {/* AI Assistant */}
+          <AIAssistant code={code} language={language} />
+
+          {/* Output Panel */}
+          <div style={styles.outputCard}>
+            <h3 style={styles.sectionTitle}>🖥 Terminal Output</h3>
+            <pre style={styles.terminal}>
+              {output || "No output yet. Click 'Run' to execute your code."}
+            </pre>
+          </div>
+
+          {/* AI Chatbot */}
+          <AIChatbot />
+        </div>
       </div>
-      <h3>💻 Real-time Collaborative Code Editor</h3>
-
-      {/* Language Selector */}
-      <label>
-        Language:{" "}
-        <select value={language} onChange={(e) => setLanguage(e.target.value)}>
-          <option value="javascript">JavaScript</option>
-          <option value="python">Python</option>
-          <option value="cpp">C++</option>
-          <option value="java">Java</option>
-          <option value="c">C</option>
-        </select>
-      </label>
-
-      <br /><br />
-
-      {/* Monaco Editor */}
-      <Editor
-        height="400px"
-        language={language}
-        value={code}
-        theme="vs-dark"
-        onChange={handleEditorChange}
-        options={{
-          minimap: { enabled: false },
-          fontSize: 14,
-          wordWrap: "on",
-          automaticLayout: true,
-        }}
-      />
-
-      <br />
-      <button onClick={runCode}>▶ Run Code</button>
-        <button onClick={downloadCode} style={{ marginLeft: "10px" }}>
-              ⬇ Download Code
-      </button>
-
-
-      <h4>🖥 Terminal Output</h4>
-      <pre style={styles.terminal}>
-        {output || "No output yet..."}
-      </pre>
-
-      {error && (
-        <pre style={{ color: "red", background: "#fff0f0", padding: "1rem" }}>
-          {JSON.stringify(error, null, 2)}
-        </pre>
-      )}
     </div>
   );
 }
 
-/* ==========================
-   STYLES
-========================== */
+/* STYLES */
 const styles = {
+  // Loading & Error States
   center: {
     height: "100vh",
     display: "flex",
+    flexDirection: "column",
     alignItems: "center",
     justifyContent: "center",
     background: "linear-gradient(135deg, #0f172a, #1e293b)",
     color: "#fff",
-    fontFamily: "Inter, sans-serif",
   },
-  card: {
-    background: "rgba(255,255,255,0.05)",
-    padding: "3rem",
+  loadingSpinner: {
+    width: "60px",
+    height: "60px",
+    border: "6px solid rgba(56, 189, 248, 0.2)",
+    borderTop: "6px solid #38bdf8",
+    borderRadius: "50%",
+    animation: "spin 1s linear infinite",
+    marginBottom: "1rem",
+  },
+  loadingText: {
+    fontSize: "1.2rem",
+    color: "#94a3b8",
+  },
+  errorCard: {
+    background: "rgba(239, 68, 68, 0.1)",
+    border: "2px solid rgba(239, 68, 68, 0.3)",
     borderRadius: "16px",
-    textAlign: "center",
-    boxShadow: "0 20px 40px rgba(0,0,0,0.4)",
-    maxWidth: "700px",
-    width: "100%",
+    padding: "2rem",
+    maxWidth: "500px",
   },
-  title: {
+  errorTitle: {
+    color: "#fca5a5",
+    marginBottom: "1rem",
+  },
+  errorText: {
+    color: "#fecaca",
+  },
+
+  // Landing Page
+  landingPage: {
+    minHeight: "100vh",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    background: "linear-gradient(135deg, #0f172a, #1e293b)",
+    padding: "2rem",
+  },
+  landingCard: {
+    background: "rgba(255, 255, 255, 0.05)",
+    backdropFilter: "blur(10px)",
+    border: "1px solid rgba(255, 255, 255, 0.1)",
+    borderRadius: "20px",
+    padding: "3rem",
+    maxWidth: "700px",
+    textAlign: "center",
+    boxShadow: "0 20px 60px rgba(0, 0, 0, 0.4)",
+  },
+  landingTitle: {
     fontSize: "2.5rem",
     fontWeight: "700",
     marginBottom: "1rem",
@@ -343,71 +365,217 @@ const styles = {
     WebkitBackgroundClip: "text",
     WebkitTextFillColor: "transparent",
   },
-  subtitle: {
-    color: "#cbd5f5",
-    marginBottom: "2rem",
+  landingSubtitle: {
+    fontSize: "1.1rem",
+    color: "#94a3b8",
+    marginBottom: "2.5rem",
   },
   features: {
     display: "grid",
-    gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+    gridTemplateColumns: "repeat(2, 1fr)",
     gap: "1rem",
-    marginBottom: "2rem",
+    marginBottom: "2.5rem",
   },
   feature: {
-    background: "rgba(255,255,255,0.08)",
-    padding: "1rem",
+    background: "rgba(255, 255, 255, 0.03)",
+    border: "1px solid rgba(255, 255, 255, 0.1)",
     borderRadius: "12px",
-    border: "1px solid rgba(255,255,255,0.12)",
+    padding: "1.25rem",
+    display: "flex",
+    alignItems: "center",
+    gap: "0.75rem",
+    color: "#e2e8f0",
+    fontSize: "0.95rem",
   },
-  button: {
-    background: "#38bdf8",
+  featureIcon: {
+    fontSize: "1.5rem",
+  },
+  loginButton: {
+    background: "linear-gradient(135deg, #38bdf8, #22c55e)",
     color: "#000",
-    padding: "0.8rem 1.5rem",
+    padding: "1rem 2.5rem",
     border: "none",
-    borderRadius: "8px",
-    fontSize: "1rem",
-    cursor: "pointer",
+    borderRadius: "12px",
+    fontSize: "1.1rem",
     fontWeight: "600",
+    cursor: "pointer",
+    transition: "transform 0.2s",
+  },
+
+  // Main Application
+  mainContainer: {
+    minHeight: "100vh",
+    background: "linear-gradient(135deg, #0f172a, #1e293b)",
+    color: "#fff",
+    padding: "1.5rem",
+    fontFamily: "Inter, -apple-system, sans-serif",
   },
   header: {
     display: "flex",
     justifyContent: "space-between",
     alignItems: "center",
-    marginBottom: "1rem",
+    marginBottom: "1.5rem",
+    padding: "1rem 1.5rem",
+    background: "rgba(255, 255, 255, 0.05)",
+    backdropFilter: "blur(10px)",
+    border: "1px solid rgba(255, 255, 255, 0.1)",
+    borderRadius: "12px",
   },
-  logout: {
-    background: "#ef4444",
+  headerLeft: {
+    display: "flex",
+    alignItems: "center",
+    gap: "1rem",
+  },
+  welcomeText: {
+    margin: 0,
+    fontSize: "1.3rem",
+    fontWeight: "600",
+  },
+  logoutButton: {
+    background: "rgba(239, 68, 68, 0.2)",
+    border: "1px solid rgba(239, 68, 68, 0.4)",
+    color: "#fca5a5",
+    padding: "0.6rem 1.5rem",
+    borderRadius: "8px",
+    cursor: "pointer",
+    fontWeight: "500",
+    transition: "all 0.2s",
+  },
+
+  // Content Grid
+  contentGrid: {
+    display: "grid",
+    gridTemplateColumns: "1fr 450px",
+    gap: "1.5rem",
+    height: "calc(100vh - 140px)",
+  },
+
+  // Left Panel
+  leftPanel: {
+    display: "flex",
+    flexDirection: "column",
+  },
+  editorCard: {
+    background: "rgba(255, 255, 255, 0.05)",
+    backdropFilter: "blur(10px)",
+    border: "1px solid rgba(255, 255, 255, 0.1)",
+    borderRadius: "12px",
+    overflow: "hidden",
+    display: "flex",
+    flexDirection: "column",
+    height: "100%",
+  },
+  editorHeader: {
+    display: "flex",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: "1rem 1.5rem",
+    background: "rgba(255, 255, 255, 0.03)",
+    borderBottom: "1px solid rgba(255, 255, 255, 0.1)",
+  },
+  sectionTitle: {
+    margin: 0,
+    fontSize: "1.1rem",
+    fontWeight: "600",
+  },
+  controls: {
+    display: "flex",
+    gap: "0.75rem",
+    alignItems: "center",
+  },
+  languageSelect: {
+    background: "rgba(255, 255, 255, 0.1)",
+    border: "1px solid rgba(255, 255, 255, 0.2)",
     color: "#fff",
     padding: "0.5rem 1rem",
-    border: "none",
     borderRadius: "6px",
+    fontSize: "0.9rem",
     cursor: "pointer",
   },
   runButton: {
-    background: "#22c55e",
-    color: "#000",
-    padding: "0.6rem 1.2rem",
-    border: "none",
+    background: "rgba(34, 197, 94, 0.2)",
+    border: "1px solid rgba(34, 197, 94, 0.4)",
+    color: "#22c55e",
+    padding: "0.5rem 1rem",
     borderRadius: "6px",
-    fontWeight: "600",
     cursor: "pointer",
+    fontWeight: "500",
+    fontSize: "0.9rem",
   },
-  profileCard: {
-  background: "rgba(255,255,255,0.06)",
-  padding: "1.5rem",
-  borderRadius: "12px",
-  marginBottom: "1.5rem",
-  border: "1px solid rgba(255,255,255,0.12)",
-  maxWidth: "500px",
-}
-,
-  terminal: {
-    background: "black",
-    color: "lime",
+  downloadButton: {
+    background: "rgba(56, 189, 248, 0.2)",
+    border: "1px solid rgba(56, 189, 248, 0.4)",
+    color: "#38bdf8",
+    padding: "0.5rem 1rem",
+    borderRadius: "6px",
+    cursor: "pointer",
+    fontWeight: "500",
+    fontSize: "0.9rem",
+  },
+  editorWrapper: {
+    flex: 1,
+    overflow: "hidden",
+  },
+
+  // Right Panel
+  rightPanel: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "1rem",
+    overflowY: "auto",
+  },
+  outputCard: {
+    background: "rgba(255, 255, 255, 0.05)",
+    backdropFilter: "blur(10px)",
+    border: "1px solid rgba(255, 255, 255, 0.1)",
+    borderRadius: "12px",
     padding: "1rem",
-    minHeight: "120px",
+  },
+  terminal: {
+    background: "#000",
+    color: "#22c55e",
+    padding: "1rem",
     borderRadius: "8px",
+    fontSize: "0.9rem",
+    minHeight: "120px",
+    maxHeight: "200px",
+    overflowY: "auto",
+    margin: "0.5rem 0 0 0",
+    fontFamily: "monospace",
   },
 };
+
+// Add keyframe animations
+const styleSheet = document.createElement("style");
+styleSheet.textContent = `
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+  
+  button:hover {
+    transform: translateY(-2px);
+    opacity: 0.9;
+  }
+  
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  
+  ::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 4px;
+  }
+  
+  ::-webkit-scrollbar-thumb {
+    background: rgba(56, 189, 248, 0.3);
+    border-radius: 4px;
+  }
+  
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(56, 189, 248, 0.5);
+  }
+`;
+document.head.appendChild(styleSheet);
 
 export default App;
